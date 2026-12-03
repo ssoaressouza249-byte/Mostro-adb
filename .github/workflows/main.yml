@@ -1,0 +1,67 @@
+name: Build Mostro ADB APK
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract uploaded ZIP if present
+        run: |
+          ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | head -n 1)
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Descompactando $ZIP_FILE..."
+            unzip -q -o "$ZIP_FILE" -d extracted_project
+          else
+            echo "Nenhum ZIP encontrado, usando arquivos da raiz."
+            mkdir -p extracted_project
+            cp -r ./* extracted_project/ 2>/dev/null || true
+          fi
+
+      - name: Locate Android project root and clean extras
+        id: locate
+        run: |
+          SETTINGS_FILE=$(find extracted_project -name "settings.gradle.kts" -o -name "settings.gradle" | head -n 1)
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "Erro: settings.gradle.kts nao encontrado!"
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+          echo "project_dir=$PROJECT_DIR" >> $GITHUB_OUTPUT
+          echo "Projeto localizado em: $PROJECT_DIR"
+
+          rm -f "$PROJECT_DIR/google-services.json" "$PROJECT_DIR/app/google-services.json"
+          rm -f "$PROJECT_DIR/secrets.properties" "$PROJECT_DIR/debug.keystore"
+          rm -rf "$PROJECT_DIR/app/src/test/java/com/example" "$PROJECT_DIR/app/src/androidTest/java/com/example"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Build Debug APK
+        working-directory: ${{ steps.locate.outputs.project_dir }}
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Upload Mostro ADB APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mostro-ADB-Debug-APK
+          path: ${{ steps.locate.outputs.project_dir }}/app/build/outputs/apk/debug/*.apk
+          
